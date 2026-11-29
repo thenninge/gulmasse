@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PickerWheel from "@/components/PickerWheel";
 import HostParticipantEditor from "@/components/HostParticipantEditor";
 import ParticipantInfoModal from "@/components/ParticipantInfoModal";
+import { ChatButton, ChatRoom } from "@/components/Chat";
 import { resolveBeerImage } from "@/lib/beerImages";
 import { shrinkImageForUpload } from "@/lib/resizeImage";
 import { buildResultsCsv } from "@/lib/exportCsv";
@@ -11,7 +12,7 @@ import { playFanfare as playFanfareSound } from "@/lib/fanfare";
 import { playRevealDrumroll } from "@/lib/drumroll";
 import { DEFAULT_FUN_SOUND, FUN_SOUNDS, isFunSoundId, pitchForDie, playConfirmSound, playFunSound, type FunSoundId } from "@/lib/funSounds";
 
-type View = "login" | "user" | "lobby" | "voting" | "picker" | "admin" | "overview" | "wheel";
+type View = "login" | "user" | "lobby" | "voting" | "picker" | "admin" | "overview" | "wheel" | "chat";
 
 export default function Home() {
   const [view, setView] = useState<View>("login");
@@ -1612,6 +1613,9 @@ export default function Home() {
             </div>
           </div>
         )}
+        {view === "chat" && pin.length === 4 && (
+          <ChatRoom pin={pin} isHost={isHost} onBack={() => setView("lobby")} />
+        )}
         {view === "login" && (
           <section className="space-y-5">
             <h2 className="text-xl font-semibold">Logg inn eller opprett PIN</h2>
@@ -1909,6 +1913,7 @@ export default function Home() {
               >
                 Full oversikt
               </button>
+              {pin.length === 4 && <ChatButton pin={pin} onOpen={() => setView("chat")} />}
               <a
                 href="/invite"
                 className="rounded-xl border border-zinc-300 bg-white px-4 py-4 text-center text-zinc-900 active:bg-zinc-50"

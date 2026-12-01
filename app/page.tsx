@@ -10,6 +10,7 @@ import { shrinkImageForUpload } from "@/lib/resizeImage";
 import { buildResultsCsv } from "@/lib/exportCsv";
 import { playFanfare as playFanfareSound } from "@/lib/fanfare";
 import { playRevealDrumroll } from "@/lib/drumroll";
+import { getSharedAudio, installAudioKeepAlive } from "@/lib/audio";
 import { DEFAULT_FUN_SOUND, FUN_SOUNDS, isFunSoundId, pitchForDie, playConfirmSound, playFunSound, type FunSoundId } from "@/lib/funSounds";
 
 type View = "login" | "user" | "lobby" | "voting" | "picker" | "admin" | "overview" | "wheel" | "chat";
@@ -538,13 +539,14 @@ export default function Home() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [fetchStatus, applyStatus]);
+  // Keep sounds working for the whole visit: any tap wakes the audio if iOS put it to sleep
+  useEffect(() => installAudioKeepAlive(), []);
   // Welcome splash lifecycle
   useEffect(() => {
     if (showWelcome) {
-      const Ctx: any = (window as any).AudioContext || (window as any).webkitAudioContext;
-      if (Ctx) {
-        const ctx = audioCtxRef.current || new Ctx();
-        audioCtxRef.current = ctx;
+      const audio = getAudio();
+      if (audio) {
+        const ctx: AudioContext = audio;
         function bell(freq: number, t0: number) {
           const o = ctx.createOscillator();
           const g = ctx.createGain();
@@ -787,20 +789,11 @@ export default function Home() {
     setShowAdminConfirm(true);
   }
 
+  // One shared AudioContext, resumed whenever it isn't running (iOS «interrupted»
+  // after screen lock / app switch / calls too) – see lib/audio.ts
   function getAudio(): AudioContext | null {
-    if (typeof window === "undefined") return null;
-    if (!audioCtxRef.current) {
-      try {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      } catch {
-        audioCtxRef.current = null;
-      }
-    }
-    const ctx = audioCtxRef.current;
-    // Browsers suspend AudioContext until a user gesture; resume on spin click
-    if (ctx && ctx.state === "suspended") {
-      void ctx.resume().catch(() => {});
-    }
+    const ctx = getSharedAudio();
+    audioCtxRef.current = ctx;
     return ctx;
   }
 

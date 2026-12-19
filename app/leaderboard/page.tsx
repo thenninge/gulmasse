@@ -8,6 +8,7 @@ import { abvIcon, abvKind, abvText } from "@/lib/abvComment";
 import { buildInfoQueue, infoShown, infoText, type InfoItem } from "@/lib/presenterInfo";
 import { stageName } from "@/lib/participantBios";
 import { playFanfare } from "@/lib/fanfare";
+import { ChatComposer, useLeaderboardChat, type LbChatMsg } from "@/components/LeaderboardChat";
 
 type Standing = {
   place: number; pin: string; name: string; beer: string; producer: string; type?: string; abv: number | null;
@@ -196,6 +197,8 @@ export default function LeaderboardPage() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dice, setDice] = useState<Die[]>([]);
   const [feed, setFeed] = useState<FeedItem[]>([]);
+  // Chat for anyone with the link – shown in the same stream as Santa Claude
+  const chat = useLeaderboardChat();
   const [confetti, setConfetti] = useState(0); // bump to fire a burst
   const [openPin, setOpenPin] = useState<string | null>(null); // clicked participant → beer card
   const [decided, setDecided] = useState<number | null>(null); // «Konkurransen er avgjort!» overlay
@@ -522,23 +525,53 @@ export default function LeaderboardPage() {
           )}
     </>
   );
+  // Santa Claude's commentary and the chat in one stream, newest first
+  type StreamItem = { kind: "feed"; at: number; item: FeedItem } | { kind: "chat"; at: number; msg: LbChatMsg };
+  const stream: StreamItem[] = [
+    ...feed
+      .filter((x) => !(x.key === "evInfo" && x.params.info && !infoShown(lang, x.params.info)))
+      .map((item) => ({ kind: "feed" as const, at: item.at.getTime(), item })),
+    ...chat.messages.map((msg) => ({ kind: "chat" as const, at: msg.at.getTime(), msg })),
+  ].sort((a, b) => b.at - a.at);
   const newsCard = (
           <Card title={t("news")}>
-            {feed.length === 0 ? (
+            {stream.length === 0 ? (
               <div className="text-sm text-[#9c9c9c]">{t("newsEmpty")}</div>
             ) : (
               <ul className="max-h-[18rem] lg:max-h-[26rem] space-y-1.5 overflow-y-auto overscroll-contain pr-1" aria-label={t("news")}>
-                {feed.filter((x) => !(x.key === "evInfo" && x.params.info && !infoShown(lang, x.params.info))).map((item, i) => (
-                  <li key={item.id} className={`flex items-start gap-2 text-sm ${i === 0 ? "lb-pop" : ""}`}>
-                    <span className="w-5 shrink-0 text-center">{item.icon}</span>
-                    <span className="min-w-0 flex-1">{feedText(i18n, item)}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-[#6b6b6b]">
-                      {item.at.toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </li>
-                ))}
+                {stream.map((s, i) =>
+                  s.kind === "feed" ? (
+                    <li key={`f${s.item.id}`} className={`flex items-start gap-2 text-sm ${i === 0 ? "lb-pop" : ""}`}>
+                      <span className="w-5 shrink-0 text-center">{s.item.icon}</span>
+                      <span className="min-w-0 flex-1">{feedText(i18n, s.item)}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-[#6b6b6b]">
+                        {s.item.at.toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                    </li>
+                  ) : (
+                    <li
+                      key={`c${s.msg.id}`}
+                      data-testid="lbchat-msg"
+                      className={`flex items-start gap-2 rounded-lg px-1.5 py-1 text-sm ${chat.user?.id === s.msg.uid ? "bg-[#338ced]/15" : "bg-white/5"} ${i === 0 ? "lb-pop" : ""}`}
+                    >
+                      <span className="w-5 shrink-0 text-center" aria-hidden>💬</span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <b className="text-[#8cc4ff]">{s.msg.name}:</b> {s.msg.body}
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end text-xs tabular-nums text-[#6b6b6b]">
+                        {s.msg.at.toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" })}
+                        {chat.canModerate && (
+                          <button type="button" className="underline hover:text-red-400" onClick={() => window.confirm(`${t("chatDelete")}?`) && chat.remove(s.msg.id)}>
+                            {t("chatDelete")}
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ),
+                )}
               </ul>
             )}
+            <ChatComposer chat={chat} t={t} />
           </Card>
   );
   return wrap(

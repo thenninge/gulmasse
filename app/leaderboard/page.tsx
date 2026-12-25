@@ -556,7 +556,11 @@ export default function LeaderboardPage() {
                     >
                       <span className="w-5 shrink-0 text-center" aria-hidden>💬</span>
                       <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        <b className="text-[#8cc4ff]">{s.msg.name}:</b> {s.msg.body}
+                        <b className="text-[#8cc4ff]">
+                          {s.msg.name}
+                          {s.msg.role === "participant" && <span title={t("chatParticipant")}> 🍺</span>}:
+                        </b>{" "}
+                        {s.msg.body}
                       </span>
                       <span className="flex shrink-0 flex-col items-end text-xs tabular-nums text-[#6b6b6b]">
                         {s.msg.at.toLocaleTimeString(LOCALE[lang], { hour: "2-digit", minute: "2-digit" })}

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Chat on the Live Leaderboard – separate chat users (name + PIN), not the competition's participants. */
-export type LbChatMsg = { id: number; uid: number; name: string; body: string; at: Date };
-type ChatUser = { id: number; name: string; pin: string };
+export type LbChatMsg = { id: number; uid: number; name: string; body: string; at: Date; role?: "participant" | "guest" };
+type ChatUser = { id: number; name: string; pin: string; role?: "participant" | "guest" };
 type T = (key: string, params?: Record<string, string | number>) => string;
 
 const USER_KEY = "lbChatUser";
@@ -34,7 +34,7 @@ const hostPinOnDevice = () => {
   }
 };
 
-type Raw = { id: number; uid: number; name: string; body: string; at: string };
+type Raw = { id: number; uid: number; name: string; body: string; at: string; role?: "participant" | "guest" };
 const toMsg = (r: Raw): LbChatMsg => ({ ...r, at: new Date(r.at) });
 
 /** All chat state lives here (the card is rendered twice: mobile + desktop layout). */
@@ -99,7 +99,7 @@ export function useLeaderboardChat() {
     async (action: "register" | "login", name: string, pin: string): Promise<string | null> => {
       const r = await call({ action, name, pin });
       if (!r.ok) return (r.j?.error as string) || "Noe gikk galt";
-      const u = { id: Number(r.j.user.id), name: String(r.j.user.name), pin };
+      const u: ChatUser = { id: Number(r.j.user.id), name: String(r.j.user.name), pin, role: r.j.user.role === "participant" ? "participant" : "guest" };
       saveUser(u);
       setUser(u);
       return null;
@@ -272,7 +272,7 @@ export function ChatComposer({ chat, t }: { chat: LeaderboardChat; t: T }) {
       </form>
       {error && <div className="text-sm text-red-400">{error}</div>}
       <div className="flex justify-between text-xs text-[#6b6b6b]">
-        <span>{t("chatAs", { name: chat.user.name })}</span>
+        <span>{t("chatAs", { name: chat.user.name })}{chat.user.role === "participant" ? ` · 🍺 ${t("chatParticipant")}` : ""}</span>
         <button type="button" onClick={chat.logout} className="underline hover:text-[#9c9c9c]">
           {t("chatLogout")}
         </button>

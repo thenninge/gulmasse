@@ -23,6 +23,12 @@ const MIN_GAP_MS = 1000;
 const err = (msg: string, status: number, extra: Record<string, unknown> = {}) => NextResponse.json({ error: msg, ...extra }, { status });
 const notSetUp = (e: { code?: string; message?: string } | null) =>
   !!e && (e.code === '42P01' || e.code === 'PGRST205' || (/lb_chat_/.test(e.message || '') && /exist|find/i.test(e.message || '')));
+/** 500 with the database's own code + message, so a setup problem can be read off the screen */
+const serverError = (e: unknown) => {
+  const x = (e || {}) as { code?: string; message?: string };
+  const why = [x.code, x.message].filter(Boolean).join(': ').slice(0, 200);
+  return err(why ? `Server error (${why})` : 'Server error', 500);
+};
 const notSetUpResponse = () => err('Chatten er ikke satt opp ennå (verten må kjøre 014_leaderboard_chat.sql i Supabase).', 503, { notSetUp: true });
 
 function hashPin(pin: string, salt = randomBytes(8).toString('hex')) {
@@ -67,7 +73,7 @@ export async function GET(request: Request) {
     );
   } catch (e) {
     console.error('LBCHAT_GET_ERROR', e);
-    return err('Server error', 500);
+    return serverError(e);
   }
 }
 
@@ -118,7 +124,7 @@ export async function POST(request: Request) {
     return err('Ukjent handling', 400);
   } catch (e) {
     console.error('LBCHAT_POST_ERROR', e);
-    return err('Server error', 500);
+    return serverError(e);
   }
 }
 

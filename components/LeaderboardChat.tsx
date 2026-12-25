@@ -202,8 +202,10 @@ export function ChatComposer({ chat, t }: { chat: LeaderboardChat; t: T }) {
             </button>
           ))}
         </div>
-        <p className="text-xs text-[#9c9c9c]">{t("chatSeparate")}</p>
-        <input className={input} value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} placeholder={t("chatName")} aria-label={t("chatName")} autoComplete="nickname" />
+        <p className="text-xs text-[#9c9c9c]">{t(mode === "register" ? "chatSeparate" : "chatLoginHelp")}</p>
+        {mode === "register" && (
+          <input className={input} value={name} onChange={(e) => setName(e.target.value.slice(0, 24))} placeholder={t("chatName")} aria-label={t("chatName")} autoComplete="nickname" />
+        )}
         <input
           className={`${input} tracking-widest`}
           value={pin}
@@ -218,7 +220,7 @@ export function ChatComposer({ chat, t }: { chat: LeaderboardChat; t: T }) {
         <div className="flex gap-2">
           <button
             type="submit"
-            disabled={busy || name.trim().length < 2 || pin.length !== 4}
+            disabled={busy || (mode === "register" && name.trim().length < 2) || pin.length !== 4}
             className="flex-1 rounded-lg bg-[#f2c14e] px-3 py-2 text-sm font-bold text-[#2a1a00] disabled:opacity-40"
           >
             {t(mode === "register" ? "chatCreate" : "chatLogin")}

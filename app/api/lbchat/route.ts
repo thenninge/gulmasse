@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { supabase } from '@/lib/supabase';
 import { getLeaderboardKey } from '@/lib/leaderboardKey';
 import { assertHost } from '@/lib/host';
@@ -9,10 +9,10 @@ import { assertHost } from '@/lib/host';
  * Chat users are separate from the competition: own table, own name + 4-digit PIN.
  *   GET    ?k=&after=<id>                       messages newer than id (or the latest 100)
  *   POST   ?k=  { action: 'register', name, pin }   → { user: { id, name } }
- *   POST   ?k=  { action: 'login',    name, pin }   → { user: { id, name } }
+ *   POST   ?k=  { action: 'login',    pin }         → { user: { id, name } }  (PIN only, like the app)
  *   POST   ?k=  { action: 'send', userId, pin, body } → { message }
  *   DELETE ?k=&id=<id>   host only (x-host-pin)
- * The PIN is stored salted + hashed; it is never sent back.
+ * Each chat user has their own PIN (login is PIN only), stored hashed; it is never sent back.
  */
 type MsgRow = { id: number; user_id: number; name: string; body: string; created_at: string };
 type UserRow = { id: number; name: string; pin_hash: string };
@@ -31,12 +31,15 @@ const serverError = (e: unknown) => {
 };
 const notSetUpResponse = () => err('Chatten er ikke satt opp ennå (verten må kjøre 014_leaderboard_chat.sql i Supabase).', 503, { notSetUp: true });
 
-function hashPin(pin: string, salt = randomBytes(8).toString('hex')) {
+/** Same PIN → same hash, so a user can be found by PIN alone (login is PIN only, so PINs are unique) */
+const pinKey = (pin: string) => `p:${createHash('sha256').update(`gulmasse-lbchat:${pin}`).digest('hex')}`;
+/** Older format: «salt:hash» per user (users created before PIN-only login) */
+function legacyHash(pin: string, salt: string) {
   return `${salt}:${createHash('sha256').update(`gulmasse-lbchat:${salt}:${pin}`).digest('hex')}`;
 }
 function pinMatches(pin: string, stored: string) {
-  const [salt] = stored.split(':');
-  const a = Buffer.from(hashPin(pin, salt));
+  const want = stored.startsWith('p:') ? pinKey(pin) : legacyHash(pin, stored.split(':')[0]);
+  const a = Buffer.from(want);
   const b = Buffer.from(stored);
   return a.length === b.length && timingSafeEqual(a, b);
 }
@@ -49,9 +52,11 @@ async function keyOk(request: Request) {
   return !!key && k === key;
 }
 
-async function findUser(by: { id?: number; name?: string }): Promise<{ user: UserRow | null; error: { code?: string; message?: string } | null }> {
+async function findUser(by: { id?: number; name?: string; pin?: string }): Promise<{ user: UserRow | null; error: { code?: string; message?: string } | null }> {
   let q = supabase.from('lb_chat_users').select('id,name,pin_hash');
-  q = by.id != null ? q.eq('id', by.id) : q.eq('name_key', nameKey(by.name || ''));
+  if (by.id != null) q = q.eq('id', by.id);
+  else if (by.pin != null) q = q.eq('pin_hash', pinKey(by.pin));
+  else q = q.eq('name_key', nameKey(by.name || ''));
   const res = await q.maybeSingle();
   if (res.error && res.error.code !== 'PGRST116') return { user: null, error: res.error };
   return { user: (res.data as UserRow | null) ?? null, error: null };
@@ -84,20 +89,26 @@ export async function POST(request: Request) {
     const pin = typeof b.pin === 'string' ? b.pin : '';
     if (!/^\d{4}$/.test(pin)) return err('PIN må være 4 siffer', 400);
 
-    if (b.action === 'register' || b.action === 'login') {
+    if (b.action === 'login') {
+      const found = await findUser({ pin });
+      if (found.error) { if (notSetUp(found.error)) return notSetUpResponse(); throw found.error; }
+      if (!found.user) return err('Ukjent PIN – sjekk den, eller opprett en ny bruker', 401);
+      return NextResponse.json({ user: { id: Number(found.user.id), name: found.user.name } });
+    }
+
+    if (b.action === 'register') {
       const name = cleanName(b.name);
       if (name.length < 2 || name.length > 24) return err('Navnet må være 2–24 tegn', 400);
-      const found = await findUser({ name });
-      if (found.error) { if (notSetUp(found.error)) return notSetUpResponse(); throw found.error; }
-      if (b.action === 'login') {
-        if (!found.user || !pinMatches(pin, found.user.pin_hash)) return err('Feil navn eller PIN', 401);
-        return NextResponse.json({ user: { id: Number(found.user.id), name: found.user.name } });
-      }
-      if (found.user) return err('Navnet er tatt – velg et annet, eller logg inn', 409);
-      const ins = await supabase.from('lb_chat_users').insert({ name, name_key: nameKey(name), pin_hash: hashPin(pin) }).select('id,name').single();
+      const byName = await findUser({ name });
+      if (byName.error) { if (notSetUp(byName.error)) return notSetUpResponse(); throw byName.error; }
+      if (byName.user) return err('Navnet er tatt – velg et annet', 409);
+      const byPin = await findUser({ pin });
+      if (byPin.error) throw byPin.error;
+      if (byPin.user) return err('Den PIN-en er tatt – velg en annen', 409);
+      const ins = await supabase.from('lb_chat_users').insert({ name, name_key: nameKey(name), pin_hash: pinKey(pin) }).select('id,name').single();
       if (ins.error) {
         if (notSetUp(ins.error)) return notSetUpResponse();
-        if (ins.error.code === '23505') return err('Navnet er tatt – velg et annet, eller logg inn', 409);
+        if (ins.error.code === '23505') return err('Navnet er tatt – velg et annet', 409);
         throw ins.error;
       }
       const u = ins.data as { id: number; name: string };
